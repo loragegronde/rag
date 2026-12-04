@@ -40,8 +40,8 @@ class Index:
         for file_path in tqdm(file_paths, desc="Chunking", unit="file"):
             try:
                 content = file_path.read_text(encoding="utf-8")
-            except OSError as exc:
-                print(f"Skipping {file_path}: {exc}")
+            except OSError as e:
+                print(f"Skipping {file_path}: {e}")
                 continue
 
             for start, end in self._chunk_file(content, file_path.suffix):
@@ -73,10 +73,10 @@ class Index:
         retriever.save(
             str(self.index_dir),
             corpus=chunk_metadata,
-            show_progress=True,
+            show_progress=False,
         )
         print(
-            f"Ingestion complete! Indexed {len(corpus_chunks)} chunks ",
+            f"Ingestion complete! Indexed {len(corpus_chunks)} chunks",
             f"under {self.index_dir}/",
         )
 
@@ -114,7 +114,7 @@ class Index:
                 chunk_overlap=self.chunk_overlap,
             )
 
-        spans: list[tuple[int, int]] = []
+        ranges: list[tuple[int, int]] = []
         cursor = 0
         for chunk in splitter.split_text(content):
             text = chunk.strip("\n")
@@ -126,6 +126,6 @@ class Index:
             if start == -1:
                 continue
             end = start + len(text)
-            spans.append((start, end))
+            ranges.append((start, end))
             cursor = start + 1
-        return spans
+        return ranges
