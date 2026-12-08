@@ -21,12 +21,13 @@ dev = [
     "mypy>=1.10",
 ]
 
-[tool.pyright]
+[tool.ty.environment]
+python = ".venv"
+
+[tool.ty.src]
 include = ["src"]
 exclude = ["data", ".venv", "**/__pycache__"]
-reportMissingTypeStubs = false
-venvPath = "/tmp"
-venv = "rag-venv"
-reportExplicitAny = false
-reportUnknownMemberType = false
-reportAny = false
+
+# pystemmer is a C extension (.so only); ty can't resolve it as a normal module.
+[tool.ty.analysis]
+allowed-unresolved-imports = ["Stemmer"]

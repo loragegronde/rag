@@ -6,7 +6,10 @@ UV_PROJECT_ENVIRONMENT := $(VENV_DIR)
 UV_CACHE_DIR ?= /tmp/rag-uv-cache
 HF_HOME ?= /tmp/rag-hf-cache
 -include .env
-export UV_PROJECT_ENVIRONMENT UV_CACHE_DIR HF_HOME HF_TOKEN
+export UV_PROJECT_ENVIRONMENT UV_CACHE_DIR HF_HOME
+ifneq ($(strip $(HF_TOKEN)),)
+export HF_TOKEN
+endif
 
 LINT_PATHS := src
 

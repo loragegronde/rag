@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from .evaluating import evaluate_recall
+from .evaluating import Evaluator
 from .generator import Generator
 from .indexing import Index
 from .retrieving import Retriever
@@ -89,11 +89,32 @@ class Cli:
         self,
         student_search_results_path: str,
         dataset_path: str,
+        index_directory: str = "data/processed",
+        k: int = 10,
     ) -> None:
         """Report recall@k against a ground-truth answered dataset."""
-        results_file: Path = self._validate_path(student_search_results_path)
-        dataset_file: Path = self._validate_path(dataset_path)
-        _ = evaluate_recall(results_file, dataset_file)
+        dataset_file = Path(dataset_path)
+        if not dataset_file.is_file():
+            print(f"Dataset not found: {dataset_file}")
+            return
+
+        results_file = Path(student_search_results_path)
+        if not results_file.is_file():
+            print(
+                f"Search results not found at {results_file}; "
+                "running search_dataset..."
+            )
+            self.search_dataset(
+                dataset_path=dataset_path,
+                save_directory=str(results_file.parent),
+                index_directory=index_directory,
+                k=k,
+            )
+            if not results_file.is_file():
+                print(f"Failed to create search results: {results_file}")
+                return
+
+        _ = Evaluator().evaluate(results_file, dataset_file)
 
     def _ensure_index(self, index_directory: str) -> Path:
         index_path = Path(index_directory)
