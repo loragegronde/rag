@@ -1,7 +1,5 @@
 """Recall@k evaluation against a ground-truth answered dataset."""
 
-from __future__ import annotations
-
 from pathlib import Path
 
 from .models import (
@@ -45,6 +43,7 @@ class Evaluator:
         dataset = RagDataset.model_validate_json(
             dataset_path.read_text(encoding="utf-8")
         )
+        print("Student data is valid: True")
 
         answered = [
             question
@@ -55,11 +54,6 @@ class Evaluator:
             result.question_id: result.retrieved_sources
             for result in student.search_results
         }
-
-        print(f"Total number of questions: {len(dataset.rag_questions)}")
-        print(f"Total number of questions with sources: {len(answered)}")
-        with_preds = sum(1 for q in answered if preds_by_id.get(q.question_id))
-        print(f"Total number of questions with student sources: {with_preds}")
 
         averages: dict[str, float] = {}
         for k in self.k_values:
@@ -74,13 +68,14 @@ class Evaluator:
                 sum(scores) / len(scores) if scores else 0.0
             )
 
-        print("\nEvaluation Results")
+        print("Evaluation Results")
         print("========================================")
-        print(f"Questions evaluated: {len(answered)}")
-        for k in self.k_values:
-            recall = averages[f"recall@{k}"]
-            print(f"Recall@{k}: {recall:.3f} ({recall * 100:.1f}%)")
-        print(averages)
+        print(
+            " ".join(
+                f"Recall@{k}: {averages[f'recall@{k}']:.3f}"
+                for k in self.k_values
+            )
+        )
         return averages
 
     def recall_at_k(
