@@ -11,8 +11,6 @@ ifneq ($(strip $(HF_TOKEN)),)
 export HF_TOKEN
 endif
 
-LINT_PATHS := src
-
 .PHONY: install venv-link run debug clean fclean re lint lint-strict
 
 install:
@@ -41,9 +39,9 @@ fclean: clean
 re: fclean install
 
 lint: venv-link
-	$(UV) run flake8 $(LINT_PATHS)
-	$(UV) run mypy $(LINT_PATHS) --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	$(UV) run flake8 . --exclude .venv,data,moulinette,__pycache__,.mypy_cache,.ruff_cache,.zed
+	$(UV) run mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
 lint-strict: venv-link
-	$(UV) run flake8 $(LINT_PATHS)
-	$(UV) run mypy $(LINT_PATHS) --strict --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	$(UV) run flake8 . --exclude .venv,data,moulinette,__pycache__,.mypy_cache,.ruff_cache,.zed
+	$(UV) run mypy . --strict --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs

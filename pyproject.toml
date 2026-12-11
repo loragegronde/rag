@@ -3,7 +3,7 @@ name = "rag"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.10"
 dependencies = [
     "bm25s>=0.3.14",
     "fire>=0.7.1",
@@ -20,6 +20,9 @@ dev = [
     "flake8>=7.0",
     "mypy>=1.10",
 ]
+
+[tool.mypy]
+exclude = "(^data/|^moulinette|^\\.venv/)"
 
 [tool.ty.environment]
 python = ".venv"

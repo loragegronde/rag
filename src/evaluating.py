@@ -24,6 +24,12 @@ class Evaluator:
         k_values: tuple[int, ...] = DEFAULT_K_VALUES,
         minimal_iou_threshold: float = DEFAULT_IOU_THRESHOLD,
     ) -> None:
+        """Configure recall@k evaluation.
+
+        Args:
+            k_values: Values of k to report (default 1, 3, 5, 10).
+            minimal_iou_threshold: Minimum span IoU to count a hit.
+        """
         self.k_values: tuple[int, ...] = k_values
         self.minimal_iou_threshold: float = minimal_iou_threshold
 

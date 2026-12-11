@@ -22,7 +22,14 @@ MAX_CONTEXT_CHARS = 6000
 
 
 class Generator:
+    """Answer questions grounded in retrieved source snippets."""
+
     def __init__(self, model_name: str = MODEL_NAME) -> None:
+        """Load the tokenizer and causal LM.
+
+        Args:
+            model_name: Hugging Face model id (default Qwen/Qwen3-0.6B).
+        """
         if torch.cuda.is_available():
             device = "cuda"
             dtype = torch.bfloat16
@@ -41,6 +48,15 @@ class Generator:
         )
 
     def answer(self, question: str, sources: list[MinimalSource]) -> str:
+        """Generate an answer for one question from its sources.
+
+        Args:
+            question: User question.
+            sources: Retrieved source locations to ground the answer.
+
+        Returns:
+            Model answer text with thinking tags stripped.
+        """
         context = self._context(sources)
         messages = [
             {
@@ -89,6 +105,15 @@ class Generator:
     def answer_dataset(
         self, search_results_path: Path, save_directory: Path
     ) -> Path:
+        """Answer every search result in a file and save the output.
+
+        Args:
+            search_results_path: Path to a StudentSearchResults JSON.
+            save_directory: Directory for the answered JSON file.
+
+        Returns:
+            Path of the written StudentSearchResultsAndAnswer file.
+        """
         search_results = StudentSearchResults.model_validate_json(
             search_results_path.read_text(encoding="utf-8")
         )
@@ -117,6 +142,14 @@ class Generator:
         return save_path
 
     def _context(self, sources: list[MinimalSource]) -> str:
+        """Pack retrieved snippets into the character budget.
+
+        Args:
+            sources: Retrieved source locations in rank order.
+
+        Returns:
+            Concatenated context string for the prompt.
+        """
         parts: list[str] = []
         size = 0
         for source in sources:
@@ -136,12 +169,20 @@ class Generator:
 
     @staticmethod
     def _read(source: MinimalSource) -> str:
+        """Read a source snippet using character offsets.
+
+        Args:
+            source: File path and character range to extract.
+
+        Returns:
+            Snippet text, or an empty string on read failure.
+        """
         start = source.first_character_index
         length = source.last_character_index - start
         try:
-            with open(source.file_path, "r", encoding="utf-8") as f:
-                _ = f.seek(start)
-                return f.read(length)
+            with open(source.file_path, "r", encoding="utf-8") as handle:
+                _ = handle.read(start)
+                return handle.read(length)
         except (OSError, UnicodeDecodeError) as exc:
             print(f"Error reading {source.file_path}: {exc}")
             return ""

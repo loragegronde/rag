@@ -15,6 +15,7 @@ ALLOWED_EXTENSIONS = {".py", ".md", ".txt", ".rst"}
 
 
 class Index:
+    """Chunk a corpus and persist a BM25S index with source metadata."""
 
     def __init__(
         self,
@@ -22,6 +23,13 @@ class Index:
         raw_dir: Path,
         index_dir: Path,
     ) -> None:
+        """Configure the indexer.
+
+        Args:
+            max_chunk_size: Maximum chunk length in characters.
+            raw_dir: Root directory of files to index.
+            index_dir: Output directory for the BM25 index.
+        """
         self.max_chunk_size: int = max_chunk_size
         self.raw_dir: Path = raw_dir
         self.index_dir: Path = index_dir
@@ -29,6 +37,7 @@ class Index:
         self.chunk_overlap: int = min(max_chunk_size // 10, max_chunk_size - 1)
 
     def build(self) -> None:
+        """Chunk the corpus, build the BM25 index, and save it to disk."""
         file_paths = self._collect_files()
         if not file_paths:
             print(f"No indexable files found in {self.raw_dir}")
@@ -81,6 +90,7 @@ class Index:
         )
 
     def _collect_files(self) -> list[Path]:
+        """Return sorted corpus files with an allowed extension."""
         files: list[Path] = []
         for path in self.raw_dir.rglob("*"):
             if not path.is_file():
@@ -91,7 +101,15 @@ class Index:
         return sorted(files)
 
     def _chunk_file(self, content: str, suffix: str) -> list[tuple[int, int]]:
-        """Split ``content`` and return exact ``[start, end)`` spans."""
+        """Split ``content`` and return exact ``[start, end)`` spans.
+
+        Args:
+            content: Full file text.
+            suffix: File extension used to pick the chunking strategy.
+
+        Returns:
+            List of character ranges for each non-empty chunk.
+        """
         if not content.strip():
             return []
 

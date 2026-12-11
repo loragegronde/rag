@@ -1,4 +1,10 @@
+"""Command-line interface for the RAG pipeline."""
+
+from __future__ import annotations
+
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from .evaluating import Evaluator
 from .generator import Generator
@@ -15,11 +21,22 @@ class Cli:
         raw_directory: str = "data/raw",
         index_directory: str = "data/processed",
     ) -> None:
-        """Build an index from raw documents."""
+        """Build an index from raw documents.
+
+        Args:
+            max_chunk_size: Maximum chunk length in characters (default 2000).
+            raw_directory: Directory that contains the corpus to index.
+            index_directory: Directory where the BM25 index is written.
+        """
         if max_chunk_size <= 0:
-            raise ValueError("max_chunk_size must be positive")
+            print("Error: max_chunk_size must be positive")
+            return
         raw_dir = self._validate_directory(raw_directory, create=False)
+        if raw_dir is None:
+            return
         index_dir = self._validate_directory(index_directory, create=True)
+        if index_dir is None:
+            return
 
         Index(max_chunk_size, raw_dir, index_dir).build()
 
@@ -29,12 +46,25 @@ class Cli:
         index_directory: str = "data/processed",
         k: int = 10,
     ) -> None:
-        """Return the top-k sources for a query."""
-        self._validate_query(query, k)
-        index_dir = self._ensure_index(index_directory)
+        """Return the top-k sources for a single query.
 
-        retriever = Retriever(index_dir)
-        result = retriever.search_single(query, k)
+        Args:
+            query: Natural-language question to search.
+            index_directory: Directory of the persisted BM25 index.
+            k: Number of sources to return.
+        """
+        if not self._validate_query(query, k):
+            return
+        index_dir = self._ensure_index(index_directory)
+        if index_dir is None:
+            return
+
+        try:
+            result = Retriever(index_dir).search_single(query, k)
+        except (OSError, ValueError, ValidationError) as exc:
+            print(f"Error during search: {exc}")
+            return
+
         for source in result.retrieved_sources:
             start = source.first_character_index
             end = source.last_character_index
@@ -47,16 +77,34 @@ class Cli:
         index_directory: str = "data/processed",
         k: int = 10,
     ) -> None:
-        """Search every query in a dataset and save the results."""
+        """Search every query in a dataset and save the results.
 
-        self._validate_k(k)
+        Args:
+            dataset_path: Path to a RagDataset JSON file.
+            save_directory: Directory for the StudentSearchResults JSON.
+            index_directory: Directory of the persisted BM25 index.
+            k: Number of sources to return per question.
+        """
+        if not self._validate_k(k):
+            return
 
-        dataset_file: Path = self._validate_path(dataset_path)
-        index_dir: Path = self._ensure_index(index_directory)
-        save_dir: Path = self._validate_directory(save_directory, create=True)
-        save_path = Retriever(index_dir).search_dataset(
-            dataset_file, save_dir, k
-        )
+        dataset_file = self._validate_path(dataset_path)
+        if dataset_file is None:
+            return
+        index_dir = self._ensure_index(index_directory)
+        if index_dir is None:
+            return
+        save_dir = self._validate_directory(save_directory, create=True)
+        if save_dir is None:
+            return
+
+        try:
+            save_path = Retriever(index_dir).search_dataset(
+                dataset_file, save_dir, k
+            )
+        except (OSError, ValueError, ValidationError) as exc:
+            print(f"Error during search_dataset: {exc}")
+            return
         print(f"Saved student_search_results to {save_path}")
 
     def answer(
@@ -65,12 +113,24 @@ class Cli:
         index_directory: str = "data/processed",
         k: int = 10,
     ) -> None:
-        """Answer a query using retrieved sources."""
-        self._validate_query(query, k)
-        index_dir: Path = self._ensure_index(index_directory)
+        """Answer a single query using retrieved context.
 
-        result = Retriever(index_dir).search_single(query, k)
-        print(Generator().answer(query, result.retrieved_sources))
+        Args:
+            query: Natural-language question to answer.
+            index_directory: Directory of the persisted BM25 index.
+            k: Number of sources to retrieve for the answer.
+        """
+        if not self._validate_query(query, k):
+            return
+        index_dir = self._ensure_index(index_directory)
+        if index_dir is None:
+            return
+
+        try:
+            result = Retriever(index_dir).search_single(query, k)
+            print(Generator().answer(query, result.retrieved_sources))
+        except (OSError, ValueError, ValidationError, RuntimeError) as exc:
+            print(f"Error during answer: {exc}")
 
     def answer_dataset(
         self,
@@ -78,11 +138,26 @@ class Cli:
         save_directory: str,
         index_directory: str = "data/processed",
     ) -> None:
-        """Generate answers for previously retrieved dataset results."""
-        results_file: Path = self._validate_path(student_search_results_path)
-        save_dir: Path = self._validate_directory(save_directory, create=True)
+        """Generate answers for previously retrieved dataset results.
 
-        save_path = Generator().answer_dataset(results_file, save_dir)
+        Args:
+            student_search_results_path: Path to a StudentSearchResults JSON.
+            save_directory: Directory for the answered JSON output.
+            index_directory: Kept for CLI compatibility (unused).
+        """
+        _ = index_directory
+        results_file = self._validate_path(student_search_results_path)
+        if results_file is None:
+            return
+        save_dir = self._validate_directory(save_directory, create=True)
+        if save_dir is None:
+            return
+
+        try:
+            save_path = Generator().answer_dataset(results_file, save_dir)
+        except (OSError, ValueError, ValidationError, RuntimeError) as exc:
+            print(f"Error during answer_dataset: {exc}")
+            return
         print(f"Saved student_search_results_and_answer to {save_path}")
 
     def evaluate(
@@ -92,7 +167,14 @@ class Cli:
         index_directory: str = "data/processed",
         k: int = 10,
     ) -> None:
-        """Report recall@k against a ground-truth answered dataset."""
+        """Report recall@k against a ground-truth answered dataset.
+
+        Args:
+            student_search_results_path: Path to StudentSearchResults JSON.
+            dataset_path: Path to an AnsweredQuestions RagDataset JSON.
+            index_directory: Used if search results must be rebuilt.
+            k: Top-k used when rebuilding missing search results.
+        """
         dataset_file = Path(dataset_path)
         if not dataset_file.is_file():
             print(f"Dataset not found: {dataset_file}")
@@ -114,9 +196,13 @@ class Cli:
                 print(f"Failed to create search results: {results_file}")
                 return
 
-        _ = Evaluator().evaluate(results_file, dataset_file)
+        try:
+            _ = Evaluator().evaluate(results_file, dataset_file)
+        except (OSError, ValueError, ValidationError) as exc:
+            print(f"Error during evaluate: {exc}")
 
-    def _ensure_index(self, index_directory: str) -> Path:
+    def _ensure_index(self, index_directory: str) -> Path | None:
+        """Return the index directory, building it if it is missing."""
         index_path = Path(index_directory)
         if not index_path.is_dir():
             print(f"Index not found at {index_directory}; building...")
@@ -124,29 +210,44 @@ class Cli:
         return self._validate_directory(index_directory, create=False)
 
     @staticmethod
-    def _validate_directory(path: str, *, create: bool) -> Path:
+    def _validate_directory(path: str, *, create: bool) -> Path | None:
+        """Validate a directory path, optionally creating it."""
         directory = Path(path)
         if directory.is_dir():
             return directory
         if create:
-            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                print(f"Error creating directory {directory}: {exc}")
+                return None
             return directory
-        raise FileNotFoundError(f"Directory not found: {directory}")
+        print(f"Directory not found: {directory}")
+        return None
 
     @staticmethod
-    def _validate_path(path: str) -> Path:
+    def _validate_path(path: str) -> Path | None:
+        """Validate that ``path`` points to an existing file."""
         file_path = Path(path)
         if file_path.is_file():
             return file_path
-        raise FileNotFoundError(f"File not found: {file_path}")
+        print(f"File not found: {file_path}")
+        return None
 
     @staticmethod
-    def _validate_k(k: int) -> None:
+    def _validate_k(k: int) -> bool:
+        """Return True if ``k`` is a valid positive top-k."""
         if k <= 0:
-            raise ValueError("k must be greater than zero")
+            print("Error: k must be greater than zero")
+            return False
+        return True
 
     @staticmethod
-    def _validate_query(query: str, k: int) -> None:
-        Cli._validate_k(k)
+    def _validate_query(query: str, k: int) -> bool:
+        """Return True if ``query`` and ``k`` are usable."""
+        if not Cli._validate_k(k):
+            return False
         if not query.strip():
-            raise ValueError("Query cannot be empty")
+            print("Error: Query cannot be empty")
+            return False
+        return True
