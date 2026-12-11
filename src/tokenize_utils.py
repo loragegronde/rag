@@ -1,7 +1,5 @@
 """Shared text prep for BM25 indexing and querying."""
 
-from __future__ import annotations
-
 import re
 
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
