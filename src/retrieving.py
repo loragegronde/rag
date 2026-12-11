@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-import Stemmer
 import bm25s
 from tqdm import tqdm
 
@@ -12,13 +11,14 @@ from .models import (
     RagDataset,
     StudentSearchResults,
 )
+from .tokenize_utils import prepare_text
 
 
 class Retriever:
     """Load a saved BM25 index and answer single or batch queries."""
 
     def __init__(self, index_dir: Path) -> None:
-        """Load the BM25 index and English stemmer.
+        """Load the BM25 index from disk.
 
         Args:
             index_dir: Directory produced by ``Index.build``.
@@ -27,7 +27,6 @@ class Retriever:
         self.retriever: bm25s.BM25 = bm25s.BM25.load(
             str(index_dir), load_corpus=True
         )
-        self.stemmer = Stemmer.Stemmer("english")
 
     def search_single(
         self,
@@ -46,8 +45,7 @@ class Retriever:
             Ranked search result for the query.
         """
         query_tokens = bm25s.tokenize(
-            [query],
-            stemmer=self.stemmer,
+            [prepare_text(query)],
             show_progress=False,
         )
         hits = self.retriever.retrieve(
@@ -86,8 +84,7 @@ class Retriever:
         query_ids = [item.question_id for item in dataset.rag_questions]
 
         queries_tokens = bm25s.tokenize(
-            queries,
-            stemmer=self.stemmer,
+            [prepare_text(query) for query in queries],
             show_progress=False,
         )
         hits = self.retriever.retrieve(

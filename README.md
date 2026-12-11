@@ -1,174 +1,135 @@
-*This project has been created as part of the 42 curriculum by acampion.*
+*42 project by acampion — RAG against the machine*
 
 # RAG against the machine
 
-## Description
+A small RAG pipeline over the vLLM tree: chunk the corpus, find the right
+source spans with BM25, then ask `Qwen/Qwen3-0.6B` to answer from those
+snippets. Scoring is recall@k on character ranges (IoU), same idea as the
+moulinette.
 
-This project implements a Retrieval-Augmented Generation (RAG) pipeline over the
-provided vLLM codebase. Documents are chunked and indexed with BM25, questions
-retrieve the top-k source locations (file path + character span), and
-`Qwen/Qwen3-0.6B` generates an answer grounded in those snippets. Retrieval
-quality is measured with recall@k (IoU overlap on character ranges).
+## Setup
 
-## Instructions
-
-### Requirements
-
-- Python 3.10+
-- [`uv`](https://github.com/astral-sh/uv)
-- Enough disk space for the vLLM corpus, the Hugging Face model cache, and the
-  Python environment (prefer placing heavy caches under `/tmp` on campus)
-
-### Installation
+You need Python 3.10+, [`uv`](https://github.com/astral-sh/uv), and some disk
+space (corpus + HF model + venv). On campus machines I keep the heavy stuff
+under `/tmp`.
 
 ```bash
 make install
-# or: uv sync
 ```
 
-The Makefile creates the virtualenv at `/tmp/rag-venv` and symlinks `.venv` to
-it. Optional secrets such as `HF_TOKEN` belong in a gitignored `.env` file.
+That puts the venv in `/tmp/rag-venv` and points `.venv` at it. Drop a
+gitignored `.env` if you need `HF_TOKEN`. Put the corpus in `data/raw/`
+(e.g. `data/raw/vllm-0.10.1/`) and the question JSONs in `data/datasets/`.
 
-Place the vLLM corpus under `data/raw/` (for example `data/raw/vllm-0.10.1/`)
-and the question datasets under `data/datasets/`.
+Useful targets: `make run`, `make debug`, `make clean`, `make lint`
+(flake8 + mypy with the subject flags), `make lint-strict`.
 
-### Execution
+## How to run it
 
 ```bash
-# Index the corpus (default chunk size 2000)
+# Build the index (chunk size 2000 — moulinette max_context_length)
 uv run python -m src index --max_chunk_size 2000
 
-# Single-query search
+# One query
 uv run python -m src search "How does LoRA loading work?" --k 10
+uv run python -m src answer "How does LoRA loading work?" --k 10
 
-# Batch search (scope save_directory by dataset)
+# Whole dataset
 uv run python -m src search_dataset \
   --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
   --k 10 \
   --save_directory data/output/search_results/UnansweredQuestions
 
-# Answer one query
-uv run python -m src answer "How does LoRA loading work?" --k 10
-
-# Answer a previously retrieved dataset
 uv run python -m src answer_dataset \
   --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
   --save_directory data/output/search_results_and_answer/UnansweredQuestions
 
-# Local recall@k (for your own testing; defense uses the moulinette)
+# Local recall check (defense uses ./moulinette)
 uv run python -m src evaluate \
   --student_search_results_path data/output/search_results/AnsweredQuestions/dataset_docs_public.json \
   --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json
 ```
 
-### Makefile targets
-
-| Target | Action |
-| --- | --- |
-| `make install` | `uv sync` + `.venv` symlink |
-| `make run` | `uv run python -m src` |
-| `make debug` | run under `pdb` |
-| `make clean` | remove `__pycache__` / `.mypy_cache` |
-| `make lint` | `flake8 .` and `mypy .` with the subject flags |
-| `make lint-strict` | same with `--strict` |
-
-## System architecture
-
-1. **Indexing (`Index`)** — walk `data/raw`, chunk files, tokenize with stemming,
-   persist a BM25S index and corpus metadata under `data/processed/`.
-2. **Retrieval (`Retriever`)** — tokenize the query the same way, return top-k
-   `MinimalSource` entries.
-3. **Generation (`Generator`)** — reread snippet text from disk, build a
-   context-bounded prompt, run `Qwen/Qwen3-0.6B`, write
-   `StudentSearchResultsAndAnswer` JSON.
-4. **Evaluation (`Evaluator`)** — optional local recall@k against answered
-   datasets (official scoring uses the provided moulinette binary).
-
-The Fire CLI in `src/cli.py` wires these stages. Paths are always CLI arguments.
-
-## Chunking strategy
-
-- **Python (`.py`)**: `RecursiveCharacterTextSplitter` with `Language.PYTHON`.
-- **Markdown (`.md`)**: splitter with `Language.MARKDOWN`.
-- **Other text (`.txt`, `.rst`)**: generic recursive splitter.
-
-Default `--max_chunk_size` is **2000** characters (moulinette
-`max_context_length`). Overlap is about 10% of the chunk size so definitions are
-less often split across boundaries. Each chunk is stored as a character range
-`[first_character_index, last_character_index)` with the exact corpus
-`file_path`.
-
-## Retrieval method
-
-Lexical **BM25** via [bm25s](https://github.com/xhluca/bm25s), with English
-stemming (PyStemmer) at both index and query time. Results are ranked BM25
-scores; each hit is a source location, not raw text. Paths must match the
-ingested corpus verbatim (for example
-`data/raw/vllm-0.10.1/docs/features/lora.md`).
-
-## Performance analysis
-
-Measured locally with `evaluate` / moulinette-style IoU recall (threshold 0.05):
-
-| Dataset | Recall@5 | Subject bar |
-| --- | --- | --- |
-| Docs | ~84% | ≥ 80% |
-| Code | ~53% | ≥ 50% |
-
-Docs questions align better with Markdown wording; code questions are harder
-because identifiers appear in many files and spans need enough IoU with the
-reference. Indexing the full vLLM tree stays under the 5-minute budget on a
-campus machine; batch retrieval of ~100–200 questions stays under 90 seconds.
-
-## Design decisions
-
-- **BM25 over dense embeddings** for the mandatory part: strong on exact
-  identifiers, fast, no extra embedding model.
-- **Character offsets instead of storing chunk text** in the index corpus: small
-  metadata, snippets are reread when generating.
-- **Character-based file reads** (`read(n)` skip) instead of `seek`: UTF-8
-  multi-byte characters would break byte seeks.
-- **Qwen/Qwen3-0.6B** as required; prompt instructs the model to answer only from
-  context and quote literals.
-- **uv + `/tmp` venv** to avoid filling the home quota on 42 machines.
-
-## Challenges faced
-
-- Keeping source spans ≤ 2000 characters so the moulinette accepts outputs.
-- Matching paths exactly against ground truth.
-- Character vs byte offsets on non-ASCII files.
-- Transformers typing noise around `generate` / tokenizer unions under static
-  checkers.
-- Separating local `evaluate` from the official moulinette scorer.
-
-## Example usage
+Against the moulinette:
 
 ```bash
-make install
-uv run python -m src index --max_chunk_size 2000
-uv run python -m src search_dataset \
-  --dataset_path data/datasets/AnsweredQuestions/dataset_code_public.json \
-  --k 10 \
-  --save_directory data/output/search_results/AnsweredQuestions
 ./moulinette evaluate_student_search_results \
   data/output/search_results/AnsweredQuestions/dataset_code_public.json \
   data/datasets/AnsweredQuestions/dataset_code_public.json \
   --k 10 --max_context_length 2000
 ```
 
-## Resources
+Everything path-related is a CLI argument — nothing hard-coded for the
+evaluator.
 
-- BM25S library: https://github.com/xhluca/bm25s
-- BM25S paper: https://arxiv.org/abs/2407.03618
-- Qwen3 model card: https://huggingface.co/Qwen/Qwen3-0.6B
-- LangChain text splitters: https://python.langchain.com/docs/concepts/text_splitters/
-- uv: https://docs.astral.sh/uv/
-- Project subject: *RAG against the machine* (42 curriculum)
+## What the pieces do
 
-### How AI was used
+1. **`Index`** — walks `data/raw`, splits files, tokenizes (with identifier
+   splitting), writes a BM25S index + corpus metadata into `data/processed/`.
+2. **`Retriever`** — same text prep on the query, returns top-k
+   `MinimalSource` (path + character span).
+3. **`Generator`** — rereads those spans from disk, prompts Qwen, dumps
+   `StudentSearchResultsAndAnswer` JSON.
+4. **`Evaluator`** — optional local recall@k; the real grade comes from the
+   moulinette binary.
 
-AI assistants were used to draft scaffolding, debug typing/tooling issues
-(Makefile, uv env under `/tmp`, static checkers), and iterate on CLI edge-case
-handling. All pipeline logic (chunking, BM25 retrieval, generation prompt,
-recall evaluation) was reviewed, tested, and owned by the author before
-submission.
+`src/cli.py` (Fire) glues it together.
+
+## Chunking & retrieval
+
+Language-aware splitters from LangChain: Python for `.py`, Markdown for `.md`,
+generic recursive for the rest. Default chunk size is 2000 chars with ~10%
+overlap so a definition is less likely to get cut in half. Spans are stored as
+`[first, last)` with the exact corpus `file_path` — that path has to match
+ground truth byte-for-byte or IoU is zero.
+
+Retrieval is plain lexical BM25 ([bm25s](https://github.com/xhluca/bm25s)).
+Before tokenizing, CamelCase and underscores are split (`ModelRunner` /
+`trust_remote_code` → separate tokens) so code questions match identifiers
+better. Hits are locations, not full text; the generator reads the snippets
+when needed.
+
+## Scores
+
+Moulinette (`evaluate_student_search_results`, IoU 0.05, max context 2000):
+
+| Dataset | @1 | @3 | @5 | @10 | Bar | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Docs (100) | 60% | 79% | **85%** | 87% | ≥ 80% @5 | PASS |
+| Code (99) | 34% | 59% | **66%** | 71% | ≥ 50% @5 | PASS |
+
+Docs are easier: questions often echo the Markdown. Code is messier —
+identifiers show up everywhere, and you still need enough span overlap. Full
+index build stays under the 5-minute budget; batch search on ~100–200 questions
+is well under 90s.
+
+## Why it looks like this
+
+- BM25 for the mandatory part: fast, good on exact names, no extra embedding
+  model to babysit. Identifier splitting helps code recall a lot.
+- Store offsets, not chunk text — smaller index, reread on generate.
+- Skip with `read(n)` instead of `seek`: UTF-8 multi-byte chars break byte
+  seeks.
+- Qwen3-0.6B as required; prompt tells it to stick to the context.
+- uv + `/tmp` venv so home quota on 42 boxes doesn't explode.
+
+## Things that bit me
+
+- Spans over 2000 chars get rejected by the moulinette.
+- One wrong `file_path` and that hit is worthless.
+- Character vs byte offsets on non-ASCII files.
+- Transformers typing (`generate`, tokenizer unions) fighting mypy.
+- Local `evaluate` vs the official scorer — keep them separate in your head.
+
+## Links
+
+- [BM25S](https://github.com/xhluca/bm25s) · [paper](https://arxiv.org/abs/2407.03618)
+- [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B)
+- [LangChain text splitters](https://python.langchain.com/docs/concepts/text_splitters/)
+- [uv](https://docs.astral.sh/uv/)
+
+### AI use
+
+I used AI assistants for scaffolding, env/Makefile quirks, and typing/CLI edge
+cases. Chunking, BM25 retrieval, the generation prompt, and recall scoring were
+checked and owned by me before submission.

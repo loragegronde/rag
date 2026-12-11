@@ -1,15 +1,15 @@
 """Build a BM25 index over the local vLLM corpus."""
 
 from pathlib import Path
-from typing import Any
 
 import bm25s
-import Stemmer
 from langchain_text_splitters import (
     Language,
     RecursiveCharacterTextSplitter,
 )
 from tqdm import tqdm
+
+from .tokenize_utils import prepare_text
 
 ALLOWED_EXTENSIONS = {".py", ".md", ".txt", ".rst"}
 
@@ -33,7 +33,6 @@ class Index:
         self.max_chunk_size: int = max_chunk_size
         self.raw_dir: Path = raw_dir
         self.index_dir: Path = index_dir
-        self.stemmer: Any = Stemmer.Stemmer("english")
         self.chunk_overlap: int = min(max_chunk_size // 10, max_chunk_size - 1)
 
     def build(self) -> None:
@@ -63,17 +62,17 @@ class Index:
                     }
                 )
 
+        prepared = [prepare_text(chunk) for chunk in corpus_chunks]
         with tqdm(
-            total=len(corpus_chunks),
+            total=len(prepared),
             desc="Tokenizing",
             unit="chunk",
         ) as progress:
             corpus_tokens = bm25s.tokenize(
-                corpus_chunks,
-                stemmer=self.stemmer,
+                prepared,
                 show_progress=False,
             )
-            _ = progress.update(len(corpus_chunks))
+            _ = progress.update(len(prepared))
 
         retriever = bm25s.BM25()
         retriever.index(corpus_tokens, show_progress=False)
