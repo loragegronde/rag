@@ -18,7 +18,6 @@ from .models import (
 )
 
 MODEL_NAME = "Qwen/Qwen3-0.6B"
-MAX_CONTEXT_CHARS = 6000
 
 
 class Generator:
@@ -30,21 +29,13 @@ class Generator:
         Args:
             model_name: Hugging Face model id (default Qwen/Qwen3-0.6B).
         """
-        if torch.cuda.is_available():
-            device = "cuda"
-            dtype = torch.bfloat16
-        else:
-            device = "cpu"
-            dtype = torch.float32
-
         tokenizer = AutoTokenizer.from_pretrained(model_name)
         if not isinstance(tokenizer, PreTrainedTokenizerBase):
             raise RuntimeError(f"Failed to load tokenizer: {model_name}")
         self.tokenizer: PreTrainedTokenizerBase = tokenizer
         self.model = AutoModelForCausalLM.from_pretrained(
             model_name,
-            torch_dtype=dtype,
-            device_map=device,
+            device_map="auto",
         )
 
     def answer(self, question: str, sources: list[MinimalSource]) -> str:
@@ -58,40 +49,26 @@ class Generator:
             Model answer text with thinking tags stripped.
         """
         context = self._context(sources)
-        messages = [
-            {
-                "role": "user",
-                "content": (
-                    "Answer using ONLY the context below. "
-                    "Quote exact code expressions or literals; "
-                    "do not invent numbers.\n\n"
-                    f"Context:\n{context}\n\n"
-                    f"Question: {question}"
-                ),
-            }
-        ]
-        prompt = self.tokenizer.apply_chat_template(
-            messages,
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
+        prompt = (
+            "Answer using ONLY the context below. "
+            "Quote exact code expressions or literals; "
+            "do not invent numbers. "
+            "Reply with a short final answer only. "
+            "Do not explain your reasoning.\n\n"
+            f"Context:\n{context}\n\n"
+            f"Question: {question}\n"
+            "Answer:"
         )
-        if not isinstance(prompt, str):
-            raise TypeError(f"Expected str prompt, got {type(prompt)!r}")
 
         inputs = self.tokenizer(prompt, return_tensors="pt")
         inputs = inputs.to(self.model.device)
-        pad_token_id = self.tokenizer.pad_token_id
-        if pad_token_id is None:
-            pad_token_id = self.tokenizer.eos_token_id
 
         generate = getattr(self.model, "generate")
         with torch.inference_mode():
             outputs = generate(
                 **inputs,
-                max_new_tokens=256,
+                max_new_tokens=64,
                 do_sample=False,
-                pad_token_id=pad_token_id,
             )
 
         prompt_len = int(inputs["input_ids"].shape[1])
@@ -100,7 +77,7 @@ class Generator:
         )
         if not isinstance(text, str):
             raise TypeError(f"Expected str decode, got {type(text)!r}")
-        return text.split("</think>")[-1].strip()
+        return text.split("\n")[0].strip()
 
     def answer_dataset(
         self, search_results_path: Path, save_directory: Path
@@ -142,7 +119,7 @@ class Generator:
         return save_path
 
     def _context(self, sources: list[MinimalSource]) -> str:
-        """Pack retrieved snippets into the character budget.
+        """Concatenate all retrieved snippets for the prompt.
 
         Args:
             sources: Retrieved source locations in rank order.
@@ -151,20 +128,15 @@ class Generator:
             Concatenated context string for the prompt.
         """
         parts: list[str] = []
-        size = 0
         for source in sources:
             text = self._read(source)
             if not text:
                 continue
-            block = (
+            parts.append(
                 f"Source: {source.file_path} "
                 f"[{source.first_character_index}:"
                 f"{source.last_character_index}]\n{text}"
             )
-            if parts and size + len(block) > MAX_CONTEXT_CHARS:
-                break
-            parts.append(block[:MAX_CONTEXT_CHARS])
-            size += len(block)
         return "\n\n---\n\n".join(parts)
 
     @staticmethod
