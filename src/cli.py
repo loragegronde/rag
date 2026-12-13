@@ -26,8 +26,12 @@ class Cli:
             raw_directory: Directory that contains the corpus to index.
             index_directory: Directory where the BM25 index is written.
         """
-        if max_chunk_size <= 0:
-            print("Error: max_chunk_size must be positive")
+        try:
+            int(str(max_chunk_size))
+            if max_chunk_size <= 0:
+                raise ValueError
+        except ValueError:
+            print("Error: max_chunk_size must be a positive integer")
             return
         raw_dir = self._validate_directory(raw_directory, create=False)
         if raw_dir is None:
@@ -235,8 +239,12 @@ class Cli:
     @staticmethod
     def _validate_k(k: int) -> bool:
         """Return True if ``k`` is a valid positive top-k."""
-        if k <= 0:
-            print("Error: k must be greater than zero")
+        try:
+            int(str(k))
+            if k <= 0:
+                raise ValueError
+        except ValueError:
+            print("Error: k must be a positive integer")
             return False
         return True
 
