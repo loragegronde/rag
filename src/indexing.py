@@ -100,7 +100,7 @@ class Index:
         return sorted(files)
 
     def _chunk_file(self, content: str, suffix: str) -> list[tuple[int, int]]:
-        """Split ``content`` and return exact ``[start, end)`` spans.
+        """Split ``content`` and return exact ``[start, end)`` ranges.
 
         Args:
             content: Full file text.

@@ -26,7 +26,7 @@ class Evaluator:
 
         Args:
             k_values: Values of k to report (default 1, 3, 5, 10).
-            minimal_iou_threshold: Minimum span IoU to count a hit.
+            minimal_iou_threshold: Minimum character-range IoU to count a hit.
         """
         self.k_values: tuple[int, ...] = k_values
         self.minimal_iou_threshold: float = minimal_iou_threshold
@@ -106,7 +106,7 @@ class Evaluator:
 
     @staticmethod
     def compare_sources(s1: MinimalSource, s2: MinimalSource) -> float:
-        """IoU of two character spans; 0.0 when they are in different files."""
+        """IoU of two character ranges; 0.0 when they are in different files."""
         if s1.file_path != s2.file_path:
             return 0.0
 
