@@ -106,7 +106,7 @@ class Evaluator:
 
     @staticmethod
     def compare_sources(s1: MinimalSource, s2: MinimalSource) -> float:
-        """IoU of two character ranges; 0.0 when they are in different files."""
+        """IoU of two character ranges;"""
         if s1.file_path != s2.file_path:
             return 0.0
 
